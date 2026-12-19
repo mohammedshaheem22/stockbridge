@@ -1,69 +1,102 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import PageHeader from "@/components/PageHeader";
+import StatCard from "@/components/StatCard";
+import { useInventory } from "@/context/InventoryContext";
+import { formatINR, isSlowMoving, daysSince } from "@/lib/utils";
+
+export default function DashboardPage() {
+  const { components, loading, error } = useInventory();
+
+  const totalValue = components.reduce((s, c) => s + c.quantity * c.unit_price, 0);
+  const slowItems = components.filter(isSlowMoving);
+  const slowValue = slowItems.reduce((s, c) => s + c.quantity * c.unit_price, 0);
+  const listedCount = components.filter((c) => c.is_listed).length;
+
+  const byCategory = {};
+  components.forEach((c) => {
+    byCategory[c.category] = (byCategory[c.category] || 0) + c.quantity * c.unit_price;
+  });
+  const categoryRows = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
+  const maxValue = categoryRows.length ? categoryRows[0][1] : 1;
+
+  const topSlow = [...slowItems]
+    .sort((a, b) => b.quantity * b.unit_price - a.quantity * a.unit_price)
+    .slice(0, 5);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.js
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+    <div>
+      <PageHeader
+        title="Dashboard"
+        subtitle="Overview of your stock and slow-moving components"
+      />
+
+      {loading && <p>Loading dashboard...</p>}
+      {error && <p className="text-red-600">Error: {error}</p>}
+
+      {!loading && !error && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard label="Total components" value={components.length} />
+            <StatCard label="Total stock value" value={formatINR(totalValue)} />
+            <StatCard
+              label="Capital locked in slow stock"
+              value={formatINR(slowValue)}
+              note={`${slowItems.length} slow-moving items`}
+              highlight
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+            <StatCard
+              label="Est. yearly carrying cost"
+              value={formatINR(slowValue * 0.2)}
+              note="Assumes 20% of slow stock value"
+            />
+          </div>
+
+          <div className="mt-8 grid gap-6 lg:grid-cols-2">
+            <section className="rounded border border-gray-200 bg-white p-5">
+              <h2 className="mb-4 font-bold text-navy">Stock value by category</h2>
+              {categoryRows.length === 0 && <p className="text-sm">No data yet.</p>}
+              <ul className="space-y-3">
+                {categoryRows.map(([cat, value]) => (
+                  <li key={cat}>
+                    <div className="mb-1 flex justify-between text-sm">
+                      <span>{cat}</span>
+                      <span className="font-bold">{formatINR(value)}</span>
+                    </div>
+                    <div className="h-3 rounded bg-gray-100">
+                      <div
+                        className="h-3 rounded bg-brand"
+                        style={{ width: `${(value / maxValue) * 100}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section className="rounded border border-gray-200 bg-white p-5">
+              <h2 className="mb-1 font-bold text-navy">Slow-moving components</h2>
+              <p className="mb-4 text-sm text-gray-500">
+                {listedCount} of {components.length} items are listed on the marketplace
+              </p>
+              {topSlow.length === 0 && <p className="text-sm">No slow-moving stock. Well done.</p>}
+              <ul className="divide-y divide-gray-100">
+                {topSlow.map((c) => (
+                  <li key={c.id} className="flex justify-between py-2 text-sm">
+                    <span>
+                      {c.name}
+                      <span className="block text-xs text-gray-500">
+                        Unused for {daysSince(c.last_used)} days
+                      </span>
+                    </span>
+                    <span className="font-bold">{formatINR(c.quantity * c.unit_price)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        </>
+      )}
     </div>
   );
 }
